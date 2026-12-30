@@ -4,11 +4,13 @@ One master workbook of every Vermont state public employee the state publishes: 
 
 ## The workbook supplied (built 30 December 2026)
 
-`output/Vermont_Public_Employees_Master.xlsx` — 15.3 MB, 12 sheets, unprotected and editable. It was built in the browser from the same seven datasets because the GitHub Actions runner was still queued:
+`output/Vermont_Public_Employees_Master.xlsx` — **27.2 MB, 14 sheets, unprotected and editable** (no password, no locked cells). Built by the GitHub Actions job from the seven live datasets; the run record is in `output/build_summary.txt` and `output/build_status.txt`.
 
-Start Here · Employee Index (54,609 rows) · Sub-index by Sector · Sub-index by Sub-sector · Sub-index by County · Current Salaries (10,440 rows, as of 24 Dec 2026) · Agencies by Year · Departments by Year · Headcount & FTE · Vacant Positions · Sources · Coverage Gaps.
+Start Here · Employee Index (54,609 rows) · Sub-index by Sector · Sub-index by Sub-sector · Sub-index by County · Current Salaries 2026-11 (10,440 rows, data as of 24 Dec 2026) · All Records (242,718 rows) · Agencies by Year · Departments by Year · Agencies FY2026 · Headcount & FTE · Vacant Positions · Sources · Coverage Gaps.
 
-The All Records sheet (every source row) is written by the repo build when Actions runs; this copy carries the index and the summaries.
+Companion flat file: `output/Vermont_Public_Employees_All_Records.csv` (40.0 MB).
+
+Build numbers: 232,278 fiscal-year records · 10,440 active in the snapshot · 10,389 of the 54,609 index rows active, 44,220 no longer listed · 11,374 entries started FY2009 or earlier (left-censored).
 
 ## What's in the workbook
 
@@ -34,7 +36,7 @@ Companion flat file: `output/Vermont_Public_Employees_All_Records.csv`.
 The state publishes **no hire date and no separation date**. So:
 
 - **Started** = the first fiscal year the person appears in the record. Anyone already employed when the record begins (FY2009) reads **"2009 or earlier"** — that is a floor, not a hire year.
-- **Ended** = filled only for people **not** in the 25 Nov 2026 snapshot: their last fiscal year. Active staff have a blank Ended cell and Status "Active (Nov 2026 snapshot)".
+- **Ended** = filled only for people **not** in the latest snapshot (data as of 24 Dec 2026): their last fiscal year. Active staff have a blank Ended cell and Status "Active (Nov 2026 snapshot)" — that string is the sheet's label for the current snapshot.
 
 ## What the record does and doesn't contain
 
