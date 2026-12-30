@@ -1,0 +1,10 @@
+Vermont public employee master - build summary
+Individual employee-year records (FY2009-FY2026): 232,278
+Fiscal years covered: 2009-2026
+Current monthly snapshot rows: 10,440
+Employee Index rows (Name x Sector x Sub-sector): 54,609
+  active in the Nov 2026 snapshot: 10,389
+  no longer listed: 44,220
+Entries that started FY2009 or earlier (left-censored): 11,374
+Workbook: Vermont_Public_Employees_Master.xlsx (27.2 MB)
+Records CSV: Vermont_Public_Employees_All_Records.csv (40.0 MB)
