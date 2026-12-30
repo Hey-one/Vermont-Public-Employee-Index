@@ -1,3 +1,4 @@
+# Builds the Vermont public employee master workbook (see src/build_master.py).
 name: Build Vermont employee master workbook
 
 on:
