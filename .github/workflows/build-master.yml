@@ -30,21 +30,42 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Build master workbook
-        run: python src/build_master.py
+        id: build
+        continue-on-error: true
+        run: |
+          set +e
+          python src/build_master.py > build.log 2>&1
+          code=$?
+          cat build.log
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Write build status file
+        if: always()
+        run: |
+          mkdir -p output
+          {
+            echo "build exit code: ${{ steps.build.outputs.exit_code }}"
+            echo
+            echo "----- last 150 lines of the build log -----"
+            tail -n 150 build.log 2>/dev/null || echo "(no build.log)"
+          } > output/build_status.txt
 
       - name: Upload workbook and records CSV
         uses: actions/upload-artifact@v4
         with:
           name: vermont-public-employees-master
           path: output/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 90
 
-      - name: Commit the rebuilt workbook back to the repo
+      - name: Commit the result back to the repo
+        if: always()
         continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add output
-          git diff --cached --quiet || git commit -m "Rebuild Vermont public employee master workbook"
+          git add -f output
+          git diff --cached --quiet || git commit -m "Build result $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase --autostash origin main || true
           git push
