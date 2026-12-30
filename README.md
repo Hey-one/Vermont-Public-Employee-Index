@@ -47,7 +47,7 @@ Town and city payrolls (only Burlington publishes a PDF personnel list), school 
 
 The build downloads the seven live datasets from `data.vermont.gov` and rewrites `output/`.
 
-- **On GitHub:** Actions tab → *Build Vermont employee master workbook* → **Run workflow**. The workbook is committed back to `main` and attached to the run page as the `vermont-public-employees-master` artifact. Also runs on push to `main` and on the 2nd of each month.
+- **On GitHub:** Actions tab → *Build Vermont employee master workbook* → **Run workflow**. The workbook is committed back to `main` and attached to the run page as the `vermont-public-employees-master` artifact. Every run also writes `output/build_status.txt` (exit code + last 150 log lines), so a failure can be read straight from the repo. The workbook is written unprotected — every sheet is editable, no password. Also runs on push to `main` and on the 2nd of each month.
 - **On a computer:** `pip install -r requirements.txt && python src/build_master.py`
 
 ## Source datasets
