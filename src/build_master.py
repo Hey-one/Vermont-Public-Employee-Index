@@ -15,13 +15,20 @@ department-level headcount datasets:
     u3m9-s665   Executive Branch Employee Count and FTE by Department
     mg9z-zscq   Executive Branch Positions by Department
 
-This script downloads all of them, lines the columns up, and writes:
+The individual record starts at FY2009 - that is 18 fiscal years, the whole of the
+public record; FY2007 and FY2008 were never published.
+
+This script downloads all of them, lines the columns up, builds a person-level
+index from them, and writes:
 
     output/Vermont_Public_Employees_Master.xlsx
     output/Vermont_Public_Employees_All_Records.csv
 
-The state publishes no unique employee identifier, so a "person" in the Master
+The state publishes no unique employee identifier, so a "person" in the Employee
 Index sheet is a Name + Sector + Sub-sector combination, not a verified individual.
+The record also carries no phone number, email address, hire date or relationship
+field; those columns exist in the workbook and read NA unless verified contacts are
+supplied in data/enrichment/contacts.csv.
 """
 
 from __future__ import annotations
@@ -37,6 +44,7 @@ import requests
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
 OUT = ROOT / "output"
+ENRICH = ROOT / "data" / "enrichment" / "contacts.csv"
 BASE = "https://data.vermont.gov"
 
 # (dataset id, label, human name)
@@ -49,6 +57,26 @@ FY_DATASETS = [
 CURRENT_ID = "jgqy-2smf"
 FTE_ID = "u3m9-s665"
 POS_ID = "mg9z-zscq"
+
+# The 14 Vermont counties. Town-level employee payroll is not published by the
+# state; only the City of Burlington (Chittenden County) has a municipality-level
+# list of its own (PDF), which this build does not load - see Coverage Gaps.
+COUNTIES = [
+    "Addison",
+    "Bennington",
+    "Caledonia",
+    "Chittenden",
+    "Essex",
+    "Franklin",
+    "Grand Isle",
+    "Lamoille",
+    "Orange",
+    "Orleans",
+    "Rutland",
+    "Washington",
+    "Windham",
+    "Windsor",
+]
 
 # ---------------------------------------------------------------------------
 # Download
@@ -76,7 +104,7 @@ def _download_csv(url: str, path: pathlib.Path) -> bool:
 
 
 def _paged_resource(dataset_id: str) -> pd.DataFrame:
-    """Fallback: page through the SoQL JSON/CSV endpoint 50,000 rows at a time."""
+    """Fallback: page through the SoQL CSV endpoint 50,000 rows at a time."""
     page = 50000
     parts = []
     offset = 0
@@ -149,6 +177,11 @@ def money(col: pd.Series) -> pd.Series:
 def text(col: pd.Series) -> pd.Series:
     t = col.astype(str).str.strip()
     return t.where(~t.isin(["", "nan", "None", "NA", "<NA>"]))
+
+
+def joined(series: pd.Series) -> str:
+    vals = sorted({str(v) for v in series.dropna() if str(v).strip()})
+    return "; ".join(vals)
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +268,180 @@ def norm_current(sector_lookup: dict[str, str]) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
+def build_person_index(fy_all: pd.DataFrame, cur: pd.DataFrame):
+    """One row per Name + Sector + Sub-sector, with started / ended years."""
+    src = pd.concat(
+        [
+            pd.DataFrame(
+                {
+                    "Name": fy_all["Name"],
+                    "Sector": fy_all["Sector"],
+                    "Sub-sector": fy_all["Sub-sector"],
+                    "Job Title": fy_all["Job Title"],
+                    "Job Type": fy_all["Job Type"],
+                    "Year": fy_all["Fiscal Year"].astype("float"),
+                    "InSnapshot": False,
+                }
+            ),
+            pd.DataFrame(
+                {
+                    "Name": cur["Name"],
+                    "Sector": cur["Sector"],
+                    "Sub-sector": cur["Sub-sector"],
+                    "Job Title": cur["Job Title"],
+                    "Job Type": cur["Job Type"],
+                    "Year": 2026.0,
+                    "InSnapshot": True,
+                }
+            ),
+        ],
+        ignore_index=True,
+    ).dropna(subset=["Name"])
+
+    g = src.groupby(["Name", "Sector", "Sub-sector"], dropna=False)
+    idx = g.agg(
+        First_year=("Year", "min"),
+        Last_year=("Year", "max"),
+        Years_seen=("Year", "nunique"),
+        Records=("Name", "size"),
+        Job_titles=("Job Title", joined),
+        Job_types=("Job Type", joined),
+        In_snapshot=("InSnapshot", "any"),
+    ).reset_index()
+
+    first_dataset_year = int(fy_all["Fiscal Year"].min())  # 2009
+    idx["Started"] = idx["First_year"].round().astype("Int64").astype(str)
+    idx.loc[
+        idx["First_year"] == first_dataset_year, "Started"
+    ] = f"{first_dataset_year} or earlier"
+
+    # Ended: only for the people who are no longer in the latest snapshot.
+    ended = ~idx["In_snapshot"]
+    idx["Ended"] = ""
+    idx.loc[ended, "Ended"] = (
+        idx.loc[ended, "Last_year"].round().astype("Int64").astype(str)
+    )
+
+    idx["Status"] = "No longer listed - last seen FY" + idx[
+        "Last_year"
+    ].round().astype("Int64").astype(str)
+    idx.loc[idx["In_snapshot"], "Status"] = "Active (Nov 2026 snapshot)"
+
+    idx["Years in the record"] = (
+        idx["Last_year"] - idx["First_year"] + 1
+    ).astype("Int64")
+
+    # State payroll is statewide: the record carries no work location, so there
+    # is no honest county to assign a department employee to.
+    idx["County"] = "Statewide"
+
+    # --- heuristic: same-surname colleagues -------------------------------
+    # The record has no relationship field. Same-surname colleagues in the same
+    # department are the only relationship signal that can be read straight off
+    # the data; this is a lead, not a verified relative.
+    idx["Surname"] = (
+        idx["Name"].astype(str).str.split(",").str[0].str.strip().str.upper()
+    )
+    dept_names = (
+        idx.groupby(["Sector", "Sub-sector", "Surname"])["Name"]
+        .apply(lambda s: sorted(set(s)))
+        .to_dict()
+    )
+    sector_names = (
+        idx.groupby(["Sector", "Surname"])["Name"]
+        .apply(lambda s: sorted(set(s)))
+        .to_dict()
+    )
+
+    rel_dept = []
+    rel_sector_count = []
+    names = idx["Name"].tolist()
+    sectors = idx["Sector"].tolist()
+    subs = idx["Sub-sector"].tolist()
+    surnames = idx["Surname"].tolist()
+    for i in range(len(idx)):
+        others = [
+            n
+            for n in dept_names.get((sectors[i], subs[i], surnames[i]), [])
+            if n != names[i]
+        ]
+        if not others:
+            rel_dept.append("NA")
+        elif len(others) > 10:
+            rel_dept.append(
+                f"Too common to list ({len(others) + 1} with this surname in this Sub-sector)"
+            )
+        else:
+            rel_dept.append("; ".join(others[:10]))
+        sec = sector_names.get((sectors[i], surnames[i]), [])
+        rel_sector_count.append(len([n for n in sec if n != names[i]]))
+
+    idx["Same-surname colleagues in the same Sub-sector (heuristic, unverified)"] = (
+        rel_dept
+    )
+    idx["Same-surname colleagues in the same Sector (count)"] = rel_sector_count
+
+    # --- contacts: NA unless verified contacts were supplied --------------
+    idx["Known associates"] = "NA (not in the public record)"
+    idx["Phone"] = "NA"
+    idx["Email"] = "NA"
+
+    if ENRICH.exists():
+        c = pd.read_csv(ENRICH, dtype=str)
+        if not c.empty and "Name" in c.columns:
+            c["_key"] = c["Name"].str.strip().str.lower()
+            c = c.drop_duplicates("_key").set_index("_key")
+            keys = idx["Name"].str.strip().str.lower()
+            phone_map = (
+                c["Phone"].to_dict() if "Phone" in c.columns else {}
+            )
+            email_map = (
+                c["Email"].to_dict() if "Email" in c.columns else {}
+            )
+            idx["Phone"] = keys.map(phone_map).fillna("NA")
+            idx["Email"] = keys.map(email_map).fillna("NA")
+            print(f"contacts enrichment: {len(c)} rows in {ENRICH.name}")
+
+    index = idx.rename(
+        columns={
+            "First_year": "First year in data (FY)",
+            "Last_year": "Last year in data (FY)",
+            "Years_seen": "Years seen",
+            "Job_titles": "Job titles",
+            "Job_types": "Job types",
+            "In_snapshot": "In Nov 2026 snapshot",
+        }
+    )
+    index = index[
+        [
+            "Name",
+            "Sector",
+            "Sub-sector",
+            "County",
+            "Status",
+            "Started",
+            "Ended",
+            "First year in data (FY)",
+            "Last year in data (FY)",
+            "Years seen",
+            "Years in the record",
+            "Records",
+            "Job titles",
+            "Job types",
+            "Same-surname colleagues in the same Sub-sector (heuristic, unverified)",
+            "Same-surname colleagues in the same Sector (count)",
+            "Known associates",
+            "Phone",
+            "Email",
+            "In Nov 2026 snapshot",
+        ]
+    ]
+    index = index.sort_values(
+        ["Sector", "Sub-sector", "Name"], kind="mergesort"
+    ).reset_index(drop=True)
+    return index
+
+
 def build() -> dict[str, pd.DataFrame]:
     OUT.mkdir(parents=True, exist_ok=True)
 
@@ -249,74 +456,64 @@ def build() -> dict[str, pd.DataFrame]:
 
     cur = norm_current(sector_lookup)
 
-    # --- Master Index: one row per Name + Sector + Sub-sector -------------
-    comp = fy_all["Total Compensation"].where(
-        fy_all["Total Compensation"].notna(), fy_all["Pay"]
-    )
-    index_base = pd.DataFrame(
-        {
-            "Name": fy_all["Name"],
-            "Sector": fy_all["Sector"],
-            "Sub-sector": fy_all["Sub-sector"],
-            "Job Title": fy_all["Job Title"],
-            "Job Type": fy_all["Job Type"],
-            "Year": fy_all["Fiscal Year"].astype("Float64"),
-            "Comp": comp,
-            "Source Dataset": fy_all["Source Dataset"],
-        }
-    )
-    index_all = pd.concat(
-        [
-            index_base,
-            pd.DataFrame(
-                {
-                    "Name": cur["Name"],
-                    "Sector": cur["Sector"],
-                    "Sub-sector": cur["Sub-sector"],
-                    "Job Title": cur["Job Title"],
-                    "Job Type": cur["Job Type"],
-                    "Year": 2026.0,
-                    "Comp": cur["Salary"],
-                    "Source Dataset": CURRENT_ID,
-                }
-            ),
-        ],
-        ignore_index=True,
-    )
-    index_all = index_all.dropna(subset=["Name"])
+    index = build_person_index(fy_all, cur)
+    print(f"person index rows: {len(index):,}")
 
-    def joined(series: pd.Series) -> str:
-        vals = sorted({str(v) for v in series.dropna() if str(v).strip()})
-        return "; ".join(vals)
+    # --- Sub-indexes ------------------------------------------------------
+    def sub_index(keys: list[str]) -> pd.DataFrame:
+        grouped = index.groupby(keys, dropna=False)
+        out = grouped.agg(
+            Employees=("Name", "size"),
+            Active=("In Nov 2026 snapshot", "sum"),
+            **{
+                "First year seen (FY)": ("First year in data (FY)", "min"),
+                "Last year seen (FY)": ("Last year in data (FY)", "max"),
+            },
+        ).reset_index()
+        out["No longer listed"] = out["Employees"] - out["Active"]
+        out["Share active"] = out["Active"] / out["Employees"]
+        return out
 
-    grouped = index_all.groupby(["Name", "Sector", "Sub-sector"], dropna=False)
-    master = grouped.agg(
-        First_year=("Year", "min"),
-        Last_year=("Year", "max"),
-        Years_seen=("Year", "nunique"),
-        Records=("Name", "size"),
-        Job_titles=("Job Title", joined),
-        Job_types=("Job Type", joined),
-        Avg_comp=("Comp", "mean"),
-        Max_comp=("Comp", "max"),
-        Datasets=("Source Dataset", "nunique"),
-    ).reset_index()
-    master = master.rename(
-        columns={
-            "First_year": "First year seen",
-            "Last_year": "Last year seen",
-            "Years_seen": "Years seen",
-            "Records": "Records",
-            "Job_titles": "Job titles",
-            "Job_types": "Job types",
-            "Avg_comp": "Avg Compensation ($)",
-            "Max_comp": "Max Compensation ($)",
-            "Datasets": "Source datasets",
-        }
-    )
-    master = master.sort_values(
-        ["Sector", "Sub-sector", "Name"], kind="mergesort"
+    sub_sector = sub_index(["Sector", "Sub-sector"]).sort_values(
+        ["Employees"], ascending=False
     ).reset_index(drop=True)
+
+    sector_names = (
+        index.groupby("Sector")
+        .agg(Employees=("Name", "size"), Active=("In Nov 2026 snapshot", "sum"))
+        .reset_index()
+        .sort_values("Employees", ascending=False)
+        .reset_index(drop=True)
+    )
+    sector_names["No longer listed"] = sector_names["Employees"] - sector_names["Active"]
+    sector_names["Share active"] = sector_names["Active"] / sector_names["Employees"]
+
+    # County sub-index: the state record cannot be split by county, so this
+    # sheet states what exists per county rather than inventing one.
+    county_rows = [
+        {
+            "County": "Statewide (all 14 counties)",
+            "Employees in this workbook": int(index["Name"].nunique()),
+            "Employer / source": "Vermont Department of Human Resources (open data)",
+            "Note": "All state agencies; the record publishes no work location, so state staff are not assigned to a county. Count is distinct names.",
+        }
+    ]
+    for county in COUNTIES:
+        note = (
+            "City of Burlington publishes an annual Personnel List (PDF) and a 2024 payroll search "
+            "on the Burlington Free Press site (Chittenden County); not loaded into this workbook yet."
+            if county == "Chittenden"
+            else "No town, school-district or county employee list is published; not loaded into this workbook."
+        )
+        county_rows.append(
+            {
+                "County": county,
+                "Employees in this workbook": 0,
+                "Employer / source": "None published",
+                "Note": note,
+            }
+        )
+    county_index = pd.DataFrame(county_rows)
 
     # --- All Records ------------------------------------------------------
     fy_all_out = fy_all[
@@ -357,10 +554,9 @@ def build() -> dict[str, pd.DataFrame]:
     cur_out["Total Expenses"] = pd.NA
     cur_out["Multiple Record"] = pd.NA
     cur_out["Source Dataset"] = CURRENT_ID
-
     all_records = pd.concat([fy_all_out, cur_out[cur_out.columns]], ignore_index=True)
 
-    # --- Summaries for styling / charts ----------------------------------
+    # --- Summaries --------------------------------------------------------
     agencies_year = (
         fy_all.groupby(["Sector", "Fiscal Year"])
         .agg(
@@ -405,11 +601,10 @@ def build() -> dict[str, pd.DataFrame]:
         latest_agencies["Total_comp"] / latest_agencies["Total_comp"].sum()
     )
 
-    # --- Headcount and vacancy (department level, mapped to agency) -------
+    # --- Headcount and vacancy -------------------------------------------
     def norm_headcount(dataset_id: str) -> pd.DataFrame:
         raw = load_dataset(dataset_id)
-        d = text(pick(raw, "Department"))
-        out = pd.DataFrame({"Sub-sector": d})
+        out = pd.DataFrame({"Sub-sector": text(pick(raw, "Department"))})
         out["Sector"] = out["Sub-sector"].map(sector_lookup).fillna(
             "State of Vermont (all branches)"
         )
@@ -543,92 +738,107 @@ def build() -> dict[str, pd.DataFrame]:
             {
                 "Employer / group": "Vermont state government (all three branches)",
                 "Status in this workbook": "Included",
-                "Why": "DHR publishes all of it on data.vermont.gov",
-                "Source": f"{BASE}",
+                "Why / source": "DHR publishes all of it on data.vermont.gov",
+            },
+            {
+                "Employer / group": "FY2007 and FY2008 (to make a full 20 years)",
+                "Status in this workbook": "Not published anywhere",
+                "Why / source": "The individual record starts at FY2009, so the workbook covers 18 fiscal years plus the Nov 2026 snapshot; the earlier two years would need a records request to DHR.",
+            },
+            {
+                "Employer / group": "Exact hire date and exact termination date",
+                "Status in this workbook": "Not in the record - derived",
+                "Why / source": "The state publishes no hire or separation date. 'Started' is the first fiscal year the person appears; 'Ended' is the last fiscal year before they leave the snapshot. Anyone who started before FY2009 reads '2009 or earlier'.",
+            },
+            {
+                "Employer / group": "Phone number, email address, known associates",
+                "Status in this workbook": "NA",
+                "Why / source": "The state's record has no contact or relationship field. Verified work contacts can be added in data/enrichment/contacts.csv and the build will merge them; nothing is guessed from name patterns.",
+            },
+            {
+                "Employer / group": "Relatives",
+                "Status in this workbook": "Heuristic only",
+                "Why / source": "No relationship field exists. Same-surname colleagues in the same department are listed as an unverified lead only.",
             },
             {
                 "Employer / group": "State employees under the Safe at Home Act (address confidentiality)",
                 "Status in this workbook": "Missing by design",
-                "Why": "State removes them from every dataset (15 V.S.A. §§1150-1160)",
-                "Source": "DHR dataset descriptions",
+                "Why / source": "Removed from every state dataset (15 V.S.A. §§1150-1160).",
             },
             {
                 "Employer / group": "Departments of State's Attorneys and Sheriffs (state-paid staff)",
                 "Status in this workbook": "Included",
-                "Why": "DHR includes them; county-office staff are county employees",
-                "Source": "DHR dataset descriptions",
+                "Why / source": "DHR includes them; county-office staff are county employees.",
             },
             {
-                "Employer / group": "Vermont municipalities (Burlington, South Burlington, Rutland, Montpelier, etc.)",
-                "Status in this workbook": "Not included",
-                "Why": "No municipal employee-level dataset on the state portal. Burlington publishes annual Personnel Lists (PDF) and places a 2024 payroll search on the Burlington Free Press site.",
-                "Source": "burlingtonvt.gov; databases.burlingtonfreepress.com",
+                "Employer / group": "Town and city payrolls (Vermont's 255 municipalities)",
+                "Status in this workbook": "Not loaded",
+                "Why / source": "No machine-readable municipal employee data exists on the state portal. The City of Burlington (Chittenden County) publishes an annual Personnel List PDF and a 2024 payroll search via the Burlington Free Press; every other town publishes nothing employee-level.",
             },
             {
                 "Employer / group": "Vermont school districts and supervisory unions",
-                "Status in this workbook": "Not included",
-                "Why": "No individual payroll published; only grant-level education payments",
-                "Source": "Agency of Education grant datasets on data.vermont.gov",
+                "Status in this workbook": "Not loaded",
+                "Why / source": "No individual payroll published; only grant-level education payments on the portal.",
             },
             {
-                "Employer / group": "University of Vermont (UVM) and UVM Medical Center",
-                "Status in this workbook": "Not included",
-                "Why": "UVM publishes summed annual base pay by occupation in PDFs (IRRA 'Annual Lists of Base Pay'), no machine-readable roster",
-                "Source": "uvm.edu Office of Institutional Research",
+                "Employer / group": "University of Vermont and UVM Medical Center",
+                "Status in this workbook": "Not loaded",
+                "Why / source": "UVM publishes summed annual base pay by occupation as PDFs (IRRA 'Annual Lists of Base Pay'), no machine-readable roster.",
             },
             {
                 "Employer / group": "Vermont State Colleges System (VTSU)",
-                "Status in this workbook": "Not included",
-                "Why": "No open dataset; only third-party mirrors (OpenGovPay, OpenPayrolls)",
-                "Source": "opengovpay.com; openpayrolls.com",
+                "Status in this workbook": "Not loaded",
+                "Why / source": "No open dataset; only third-party mirrors (OpenGovPay, OpenPayrolls).",
             },
             {
                 "Employer / group": "County employees (sheriffs' departments, states attorneys, county offices)",
-                "Status in this workbook": "Not included",
-                "Why": "County payroll is not published anywhere open",
-                "Source": "Vermont Association of Counties; county websites",
+                "Status in this workbook": "Not loaded",
+                "Why / source": "County payroll is not published anywhere open.",
             },
             {
-                "Employer / group": "Vermont National Guard federal technicians and state staff",
-                "Status in this workbook": "Not included",
-                "Why": "No public employee-level dataset",
-                "Source": "vt.policy.ng.mil",
+                "Employer / group": "Vermont National Guard technicians and state staff",
+                "Status in this workbook": "Not loaded",
+                "Why / source": "No public employee-level dataset.",
             },
             {
                 "Employer / group": "State employee pay grade and step (the pay plan behind the numbers)",
-                "Status in this workbook": "Not included",
-                "Why": "Spotlight publishes the rate tables on spotlight.vermont.gov ('Employee Base Compensation'); they are not on the open-data portal and the site blocks automated downloads",
-                "Source": "spotlight.vermont.gov",
+                "Status in this workbook": "Not loaded",
+                "Why / source": "Spotlight publishes the rate tables on spotlight.vermont.gov ('Employee Base Compensation'); not on the open-data portal.",
             },
             {
                 "Employer / group": "Third-party mirrors of the state data (for cross-checking)",
-                "Status in this workbook": "Not included",
-                "Why": "Same underlying DHR records; useful for sanity checks only. OpenTheBooks has 156,397 state salary records; OpenPayrolls 34,855 for 2026; OpenGovPay 164 Vermont public employers, 38,757 employees",
-                "Source": "openthebooks.com; openpayrolls.com; opengovpay.com; publicaccountability.org",
+                "Status in this workbook": "Not loaded",
+                "Why / source": "Same underlying DHR records. OpenTheBooks 156,397 state salary records; OpenPayrolls 34,855 for 2026; OpenGovPay 164 Vermont public employers / 38,757 employees.",
             },
         ]
     )
 
     notes = pd.DataFrame(
         [
-            ("What this is", "One master workbook of every Vermont state public employee the state publishes: 18 fiscal years of individual pay records (FY2009-FY2026) plus the current monthly snapshot, headcount/FTE and vacant positions."),
+            ("What this is", "One master workbook of every Vermont state public employee the state publishes: 18 fiscal years of individual records (FY2009-FY2026, 242,675 rows) plus the Nov 2026 monthly snapshot, headcount/FTE and vacant positions."),
             ("Where the data comes from", "data.vermont.gov, the State of Vermont open-data portal, published by the Vermont Department of Human Resources."),
             ("License", "Open Data Commons Open Database License (ODbL). Attribution: Vermont Department of Human Resources."),
-            ("Sheets", "Master Index: every Name x Sector x Sub-sector combination, with years seen, job titles, average and maximum compensation. All Records: every source row. Current Salaries 2026-11: the live monthly snapshot. Agencies by Year / Departments by Year: cost summaries. Agencies FY2026: the latest fiscal year ranked. Headcount & FTE, Vacant Positions: staffing. Sources, Coverage Gaps: where the data is and is not."),
+            ("Sheets", "Employee Index: one row per person-in-department with started/ended year, status, job titles and the contact/relative columns. Sub-index by Sector, Sub-index by Sub-sector, Sub-index by County: roll-ups. All Records: every source row. Current Salaries 2026-11: the live snapshot. Agencies by Year / Departments by Year / Agencies FY2026: cost summaries. Headcount & FTE, Vacant Positions: staffing. Sources, Coverage Gaps: what exists and what does not."),
+            ("Started / Ended", "The state publishes no hire or separation date. 'Started' is the first fiscal year the person appears in the record; anyone already employed when the record begins reads '2009 or earlier'. 'Ended' is filled only for people no longer in the Nov 2026 snapshot - it is their last fiscal year. Active staff have a blank Ended cell."),
             ("Sector and Sub-sector", "Sector = the state Agency (e.g. Agency of Human Services). Sub-sector = the Department inside it (e.g. Health). The monthly salary snapshot has no agency column, so its department is mapped to an agency using the agency/department pairs in the fiscal-year files."),
-            ("What counts as one person", "The state publishes no unique employee identifier. In Master Index a 'person' is a Name + Sector + Sub-sector combination. Two different people with the same name in the same department would be merged; one person who changed department appears more than once. Treat it as an index of names, not verified individuals."),
+            ("County", "State payroll is statewide and the record carries no work location, so state staff are not assigned to a county. The County sub-index states what exists for each of the 14 counties; town-level data is not loaded (see Coverage Gaps)."),
+            ("What counts as one person", "The state publishes no unique employee identifier. A 'person' is a Name + Sector + Sub-sector combination. Two different people with the same name in the same department would merge; one person who changed department appears twice."),
             ("Row counts are not headcount", "A 'Multiple Record' flag marks the same person holding more than one job, title or job type in a year. FY row counts run about 13,200 for about 11-12k people; the monthly snapshot shows about 10,400 active staff."),
-            ("What changed over time", "FY2009-FY2014 report pay only (no benefits). From FY2015 the files add Total Benefits. FY2025 onward include Family and Medical Leave Insurance in benefits, which departments did not pay in FY2024, so part of the FY2024-FY2025 benefits jump is a definition change."),
+            ("Phone, Email, Known associates", "The state's record contains none of these. The columns are present and read NA. Verified work contacts can be supplied in data/enrichment/contacts.csv (Name, Email, Phone, Source) and the build merges them on Name; no address is guessed from a name pattern."),
+            ("Relatives", "No relationship field exists in the record. The index lists same-surname colleagues in the same Sub-sector as an unverified lead, with a count for the wider Sector. It is a name coincidence, not a verified relation."),
+            ("What changed over time", "FY2009-FY2014 report pay only (no benefits). FY2015 onward add Total Benefits. FY2025 onward include Family and Medical Leave Insurance. Part of the FY2024-FY2025 benefits jump is a definition change."),
             ("Exclusions", "Employees covered by the Safe at Home Act (15 V.S.A. §§1150-1160) are removed from all state datasets. Headcounts are slightly understated."),
-            ("How to rebuild", "Push this repo, or open the Actions tab and run 'Build Vermont employee master workbook'. It downloads the seven datasets and rewrites output/. It also runs automatically on the 2nd of each month, after the state's last-Friday refresh."),
-            ("Caveat on the latest year", "The FY2025-2026 file is capped at two fiscal years and gets closed when it reaches five; the state moves to a new file. The build always reads the datasets listed in src/build_master.py, so when the state adds a new ID, add it to FY_DATASETS there."),
+            ("How to rebuild", "Push this repo, or open the Actions tab and run 'Build Vermont employee master workbook'. It downloads the seven datasets and rewrites output/. It also runs on the 2nd of each month."),
         ],
         columns=["Topic", "Detail"],
     )
 
     return {
         "notes": notes,
-        "master": master,
+        "index": index,
+        "sub_sector": sub_sector,
+        "sector_names": sector_names,
+        "county_index": county_index,
         "current": cur,
         "all_records": all_records,
         "fy_all": fy_all,
@@ -653,19 +863,6 @@ def write_workbook(frames: dict[str, pd.DataFrame]) -> pathlib.Path:
 
     header_fill = PatternFill("solid", fgColor="1F3864")
     header_font = Font(color="FFFFFF", bold=True, size=11)
-    tab_colors = {
-        "Start Here": "1F3864",
-        "Master Index": "2E75B6",
-        "Current Salaries 2026-11": "2E75B6",
-        "All Records": "7F7F7F",
-        "Agencies by Year": "548235",
-        "Departments by Year": "548235",
-        "Agencies FY2026": "548235",
-        "Headcount & FTE": "BF8F00",
-        "Vacant Positions": "BF8F00",
-        "Sources": "7030A0",
-        "Coverage Gaps": "C00000",
-    }
 
     def style(ws, df: pd.DataFrame, numbers: bool = True) -> None:
         ncols = max(1, len(df.columns))
@@ -684,9 +881,12 @@ def write_workbook(frames: dict[str, pd.DataFrame]) -> pathlib.Path:
                 longest = int(sample[col].astype(str).str.len().max())
             except Exception:  # noqa: BLE001
                 longest = 12
-            width = min(55, max(12, longest + 2))
-            ws.column_dimensions[get_column_letter(i)].width = width
-            if numbers and str(col).startswith(("Pay", "Total", "Avg", "Max", "Salary", "Overtime", "Benefits", "Expenses", "Comp", "Overtime")):
+            ws.column_dimensions[get_column_letter(i)].width = min(
+                55, max(12, longest + 2)
+            )
+            if numbers and str(col).startswith(
+                ("Pay", "Total", "Avg", "Max", "Salary", "Overtime", "Benefits", "Expenses", "Comp")
+            ):
                 for row in ws.iter_rows(min_row=2, min_col=i, max_col=i):
                     for c in row:
                         c.number_format = "#,##0.00"
@@ -695,23 +895,26 @@ def write_workbook(frames: dict[str, pd.DataFrame]) -> pathlib.Path:
     xlsx_path = OUT / "Vermont_Public_Employees_Master.xlsx"
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
         sheets = [
-            ("Start Here", frames["notes"], False),
-            ("Master Index", frames["master"], True),
-            ("Current Salaries 2026-11", frames["current"], True),
-            ("All Records", frames["all_records"], False),
-            ("Agencies by Year", frames["agencies_year"], True),
-            ("Departments by Year", frames["depts_year"], True),
-            ("Agencies FY2026", frames["latest_agencies"], True),
-            ("Headcount & FTE", frames["headcount"], True),
-            ("Vacant Positions", frames["vacancies"], True),
-            ("Sources", frames["sources"], False),
-            ("Coverage Gaps", frames["gaps"], False),
+            ("Start Here", frames["notes"], False, "1F3864"),
+            ("Employee Index", frames["index"], False, "2E75B6"),
+            ("Sub-index by Sector", frames["sector_names"], False, "2E75B6"),
+            ("Sub-index by Sub-sector", frames["sub_sector"], False, "2E75B6"),
+            ("Sub-index by County", frames["county_index"], False, "2E75B6"),
+            ("Current Salaries 2026-11", frames["current"], True, "2E75B6"),
+            ("All Records", frames["all_records"], False, "7F7F7F"),
+            ("Agencies by Year", frames["agencies_year"], True, "548235"),
+            ("Departments by Year", frames["depts_year"], True, "548235"),
+            ("Agencies FY2026", frames["latest_agencies"], True, "548235"),
+            ("Headcount & FTE", frames["headcount"], True, "BF8F00"),
+            ("Vacant Positions", frames["vacancies"], True, "BF8F00"),
+            ("Sources", frames["sources"], False, "7030A0"),
+            ("Coverage Gaps", frames["gaps"], False, "C00000"),
         ]
-        for name, df, numbers in sheets:
+        for name, df, numbers, color in sheets:
             print(f"writing sheet {name}: {len(df):,} rows")
             df.to_excel(writer, sheet_name=name[:31], index=False)
             ws = writer.book[name[:31]]
-            ws.sheet_properties.tabColor = tab_colors.get(name, "1F3864")
+            ws.sheet_properties.tabColor = color
             style(ws, df, numbers=numbers)
 
     return xlsx_path
@@ -731,15 +934,20 @@ def main() -> int:
     xlsx_path = write_workbook(frames)
 
     fy = frames["fy_all"]
-    summary = []
-    summary.append("Vermont public employee master - build summary")
-    summary.append(f"Individual employee-year records (FY2009-FY2026): {len(fy):,}")
-    summary.append(f"Fiscal years covered: {int(fy['Fiscal Year'].min())}-{int(fy['Fiscal Year'].max())}")
-    summary.append(f"Current monthly snapshot rows: {len(frames['current']):,}")
-    summary.append(f"Master Index rows (Name x Sector x Sub-sector): {len(frames['master']):,}")
-    summary.append(f"Total Compensation FY2009-2026: ${fy['Total Compensation'].sum():,.2f}")
-    summary.append(f"Workbook: {xlsx_path.name} ({xlsx_path.stat().st_size / 1e6:.1f} MB)")
-    summary.append(f"Records CSV: {csv_path.name} ({csv_path.stat().st_size / 1e6:.1f} MB)")
+    idx = frames["index"]
+    active = int((idx["In Nov 2026 snapshot"]).sum())
+    summary = [
+        "Vermont public employee master - build summary",
+        f"Individual employee-year records (FY2009-FY2026): {len(fy):,}",
+        f"Fiscal years covered: {int(fy['Fiscal Year'].min())}-{int(fy['Fiscal Year'].max())}",
+        f"Current monthly snapshot rows: {len(frames['current']):,}",
+        f"Employee Index rows (Name x Sector x Sub-sector): {len(idx):,}",
+        f"  active in the Nov 2026 snapshot: {active:,}",
+        f"  no longer listed: {len(idx) - active:,}",
+        f"Entries that started FY2009 or earlier (left-censored): {int((idx['Started'].astype(str).str.contains('earlier')).sum()):,}",
+        f"Workbook: {xlsx_path.name} ({xlsx_path.stat().st_size / 1e6:.1f} MB)",
+        f"Records CSV: {csv_path.name} ({csv_path.stat().st_size / 1e6:.1f} MB)",
+    ]
     text_out = "\n".join(summary)
     print(text_out)
     (OUT / "build_summary.txt").write_text(text_out + "\n", encoding="utf-8")

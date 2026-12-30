@@ -1,51 +1,54 @@
 # Vermont Employee Index
 
-One master workbook of every Vermont state public employee the state publishes: **242,675 individual pay records across FY2009–FY2026**, the current monthly salary snapshot (10,397 active staff), plus headcount/FTE, vacant positions and the full source list.
+One master workbook of every Vermont state public employee the state publishes: **242,675 individual records across 18 fiscal years (FY2009–FY2026)** plus the current monthly snapshot (10,397 active staff), rebuilt with a person-level index carrying **started / ended years, status, sub-indexes by sector, sub-sector and county**, and the contact and relative columns.
 
 ## What's in the workbook
 
 `output/Vermont_Public_Employees_Master.xlsx`
 
-| Sheet | Rows | What it holds |
-|---|---|---|
-| **Master Index** | one per name × dept | The index: every **Name × Sector × Sub-sector** combination with first/last year seen, years seen, job titles, job types, average and maximum compensation |
-| **Current Salaries 2026-11** | 10,397 | The live monthly snapshot (25 Nov 2026), with the department mapped to its agency |
-| **All Records** | ~253k | Every source row, normalised: name, sector, sub-sector, job title, job type, year, pay, overtime, benefits, total compensation, expenses, multiple-record flag, source dataset |
-| **Agencies by Year** | ~230 | Cost by agency and fiscal year: records, pay, overtime, benefits, expenses, total comp |
-| **Departments by Year** | ~900 | Same, one level down |
-| **Agencies FY2026** | ~50 | Latest fiscal year ranked, with share of total comp |
-| **Headcount & FTE** | 52 | Executive-branch headcount and FTE by department |
-| **Vacant Positions** | 53 | Filled, vacant, vacancy rate, permanent/limited/exempt by department |
-| **Sources** | 11 | Every dataset used and every related one, with IDs and URLs |
-| **Coverage Gaps** | 11 | What is *not* in here and why (municipal, schools, UVM, VTSU, counties, Safe at Home) |
-| **Start Here** | 11 | Method, licence, how to rebuild |
+| Sheet | What it holds |
+|---|---|
+| **Employee Index** | One row per **Name × Sector × Sub-sector**: Status, **Started**, **Ended**, first/last year in the data, years seen, years in the record, records, job titles, job types, same-surname colleagues (relative heuristic), known associates, Phone, Email |
+| **Sub-index by Sector** | Sector totals: employees, active, no longer listed, share active |
+| **Sub-index by Sub-sector** | The same one level down, every department |
+| **Sub-index by County** | The 14 counties and what employee data exists for each (state payroll is statewide) |
+| **Current Salaries 2026-11** | The live monthly snapshot (25 Nov 2026) |
+| **All Records** | Every source row, normalised |
+| **Agencies by Year / Departments by Year / Agencies FY2026** | Cost summaries by fiscal year |
+| **Headcount & FTE / Vacant Positions** | Staffing by department |
+| **Sources / Coverage Gaps** | What exists, what does not, and why |
+| **Start Here** | Method, licence, definitions, how to rebuild |
 
-Companion flat file: `output/Vermont_Public_Employees_All_Records.csv` (every row, opens in Excel/Numbers/Sheets).
+Companion flat file: `output/Vermont_Public_Employees_All_Records.csv`.
 
-## How Sector and Sub-sector are derived
+## How started and ended years are derived
 
-- **Sector** = the state **Agency** (e.g. *Agency of Human Services*)
-- **Sub-sector** = the **Department** inside it (e.g. *Health*)
-- The monthly salary snapshot has no agency column, so its department is mapped to an agency via the agency/department pairs in the fiscal-year files.
+The state publishes **no hire date and no separation date**. So:
 
-## Things to know before using it
+- **Started** = the first fiscal year the person appears in the record. Anyone already employed when the record begins (FY2009) reads **"2009 or earlier"** — that is a floor, not a hire year.
+- **Ended** = filled only for people **not** in the 25 Nov 2026 snapshot: their last fiscal year. Active staff have a blank Ended cell and Status "Active (Nov 2026 snapshot)".
 
-- **No employee ID exists.** A "person" in Master Index is a Name + Sector + Sub-sector combination. Same-name people in one department merge; one person who changes department appears twice. Treat it as an index of names, not verified individuals.
-- **Rows ≠ headcount.** A *Multiple Record* flag marks one person with more than one job/title in a year. FY rows run ~13,200 for ~11–12k people.
-- **FY2009–2014 has no benefits breakdown.** Benefits start FY2015.
-- **FY2025+ benefits include Family & Medical Leave Insurance**, which departments didn't pay in FY2024 — part of that jump is a definition change.
-- **Safe at Home Act** participants (15 V.S.A. §§1150–1160) are removed from every state dataset.
-- **Not here:** municipalities (except Burlington's PDF personnel lists), school districts, UVM, Vermont State Colleges, counties, National Guard, pay-grade/step tables (those live on `spotlight.vermont.gov`).
-- **Licence:** Open Data Commons Open Database License (ODbL), attribution Vermont Department of Human Resources.
+## What the record does and doesn't contain
+
+- **No unique employee ID.** A "person" is a Name + Sector + Sub-sector combination; same-name people in one department merge, a department move splits a person in two.
+- **No phone, no email, no associates, no relatives.** Those columns exist and read `NA`. Verified **work** contacts can be dropped into [`data/enrichment/contacts.csv`](data/enrichment/contacts.csv) (`Name,Email,Phone,Source`) and the build merges them on Name. Nothing is guessed from name patterns.
+- **Relatives** are a heuristic only: same-surname colleagues in the same Sub-sector are listed as an unverified lead, with a count for the wider Sector.
+- **No work county.** State payroll is statewide; the record carries no location, so state staff are not assigned to a county.
+- **18 fiscal years, not 20.** The public record begins FY2009; FY2007–FY2008 were never published.
+- **Row counts ≠ headcount** (`Multiple Record` marks multiple jobs in a year).
+- **Exclusions:** Safe at Home Act participants (15 V.S.A. §§1150–1160) are removed from every dataset.
+- **Licence:** Open Data Commons Open Database License (ODbL) — attribution Vermont Department of Human Resources.
+
+## Not in this workbook
+
+Town and city payrolls (only Burlington publishes a PDF personnel list), school districts, UVM, Vermont State Colleges, county offices, National Guard, and pay-grade tables (on `spotlight.vermont.gov`). Listed with reasons on the **Coverage Gaps** sheet.
 
 ## Rebuilding it
 
 The build downloads the seven live datasets from `data.vermont.gov` and rewrites `output/`.
 
-- **On GitHub:** open the **Actions** tab → *Build Vermont employee master workbook* → **Run workflow**. When it finishes, the workbook is committed straight back to `main` (pull it in Files and open `output/Vermont_Public_Employees_Master.xlsx`), and it is also attached to the run page as the `vermont-public-employees-master` artifact, which is the fallback if the commit step is blocked by branch protection. It also runs on every push to `main` and on the 2nd of each month.
+- **On GitHub:** Actions tab → *Build Vermont employee master workbook* → **Run workflow**. The workbook is committed back to `main` and attached to the run page as the `vermont-public-employees-master` artifact. Also runs on push to `main` and on the 2nd of each month.
 - **On a computer:** `pip install -r requirements.txt && python src/build_master.py`
-
-Source IDs are listed at the top of `src/build_master.py` (`FY_DATASETS`, `CURRENT_ID`, `FTE_ID`, `POS_ID`). When the state opens a new FY2026+ file, add its ID there.
 
 ## Source datasets
 
@@ -59,4 +62,4 @@ Source IDs are listed at the top of `src/build_master.py` (`FY_DATASETS`, `CURRE
 | Executive Branch Employee Count and FTE | `u3m9-s665` | 52 |
 | Executive Branch Positions by Department | `mg9z-zscq` | 53 |
 
-The old `rows.csv?accessType=DOWNLOAD` export endpoint returns HTTP 410 on this portal; the script uses `/api/v3/views/{id}/export.csv` first, then falls back to SoQL paging.
+The old `rows.csv?accessType=DOWNLOAD` endpoint returns HTTP 410 on this portal; the script uses `/api/v3/views/{id}/export.csv` first, then falls back to SoQL paging.
