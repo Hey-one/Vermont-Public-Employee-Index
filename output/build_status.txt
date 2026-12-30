@@ -1,0 +1,49 @@
+build exit code: 0
+
+----- last 150 lines of the build log -----
+/home/runner/work/Vermont-Public-Employee-Index/Vermont-Public-Employee-Index/src/build_master.py:557: FutureWarning: The behavior of DataFrame concatenation with empty or all-NA entries is deprecated. In a future version, this will no longer exclude empty or all-NA columns when determining the result dtypes. To retain the old behavior, exclude the relevant entries before the concat operation.
+  all_records = pd.concat([fy_all_out, cur_out[cur_out.columns]], ignore_index=True)
+normalising FY2009-2014 (dbyi-rak2)
+downloading dbyi-rak2 ...
+  dbyi-rak2.csv: 13.5 MB
+normalising FY2015-2019 (69uf-6qeu)
+downloading 69uf-6qeu ...
+  69uf-6qeu.csv: 13.3 MB
+normalising FY2020-2024 (2is8-zt8g)
+downloading 2is8-zt8g ...
+  2is8-zt8g.csv: 12.5 MB
+normalising FY2025-2026 (g7qe-dtz3)
+downloading g7qe-dtz3 ...
+  g7qe-dtz3.csv: 5.3 MB
+department -> agency lookup: 106 departments
+downloading jgqy-2smf ...
+  jgqy-2smf.csv: 1.2 MB
+person index rows: 54,609
+downloading u3m9-s665 ...
+  u3m9-s665.csv: 0.0 MB
+downloading mg9z-zscq ...
+  mg9z-zscq.csv: 0.0 MB
+writing sheet Start Here: 14 rows
+writing sheet Employee Index: 54,609 rows
+writing sheet Sub-index by Sector: 22 rows
+writing sheet Sub-index by Sub-sector: 127 rows
+writing sheet Sub-index by County: 15 rows
+writing sheet Current Salaries 2026-11: 10,440 rows
+writing sheet All Records: 242,718 rows
+writing sheet Agencies by Year: 211 rows
+writing sheet Departments by Year: 1,003 rows
+writing sheet Agencies FY2026: 58 rows
+writing sheet Headcount & FTE: 52 rows
+writing sheet Vacant Positions: 53 rows
+writing sheet Sources: 11 rows
+writing sheet Coverage Gaps: 15 rows
+Vermont public employee master - build summary
+Individual employee-year records (FY2009-FY2026): 232,278
+Fiscal years covered: 2009-2026
+Current monthly snapshot rows: 10,440
+Employee Index rows (Name x Sector x Sub-sector): 54,609
+  active in the Nov 2026 snapshot: 10,389
+  no longer listed: 44,220
+Entries that started FY2009 or earlier (left-censored): 11,374
+Workbook: Vermont_Public_Employees_Master.xlsx (27.2 MB)
+Records CSV: Vermont_Public_Employees_All_Records.csv (40.0 MB)
