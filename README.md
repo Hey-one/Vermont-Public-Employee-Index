@@ -6,9 +6,11 @@ One master workbook of every Vermont state public employee the state publishes: 
 
 `output/Vermont_Public_Employees_Master.xlsx` — **27.2 MB, 14 sheets, unprotected and editable** (no password, no locked cells). Built by the GitHub Actions job from the seven live datasets; the run record is in `output/build_summary.txt` and `output/build_status.txt`.
 
-Start Here · Employee Index (54,609 rows) · Sub-index by Sector · Sub-index by Sub-sector · Sub-index by County · Current Salaries 2026-11 (10,440 rows, data as of 24 Dec 2026) · All Records (242,718 rows) · Agencies by Year · Departments by Year · Agencies FY2026 · Headcount & FTE · Vacant Positions · Sources · Coverage Gaps.
+Start Here · **Master List** (one row per person, every distinct name) · Employee Index (54,609 rows) · Sub-index by Sector · Sub-index by Sub-sector · Sub-index by County · Current Salaries 2026-11 (10,440 rows, data as of 24 Dec 2026) · All Records (242,718 rows) · Agencies by Year · Departments by Year · Agencies FY2026 · Headcount & FTE · Vacant Positions · Sources · Coverage Gaps.
 
-Companion flat file: `output/Vermont_Public_Employees_All_Records.csv` (40.0 MB).
+Companion flat files: `output/Vermont_Public_Employee_Master_List.csv` (the list on its own) and `output/Vermont_Public_Employees_All_Records.csv` (40.0 MB, every source row).
+
+**The Master List** is the complete list: one row per distinct name across all 18 fiscal years and the latest snapshot, carrying the sector(s) and sub-sector(s) that person worked in, Started, Ended, Status, years and job titles.
 
 Build numbers: 232,278 fiscal-year records · 10,440 active in the snapshot · 10,389 of the 54,609 index rows active, 44,220 no longer listed · 11,374 entries started FY2009 or earlier (left-censored).
 

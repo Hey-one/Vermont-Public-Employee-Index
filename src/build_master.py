@@ -459,6 +459,67 @@ def build() -> dict[str, pd.DataFrame]:
     index = build_person_index(fy_all, cur)
     print(f"person index rows: {len(index):,}")
 
+    # --- Master List: one row per person (deduplicated by name) ----------
+    def split_join(series: pd.Series) -> str:
+        vals = set()
+        for v in series.dropna():
+            for part in str(v).split("; "):
+                part = part.strip()
+                if part:
+                    vals.add(part)
+        return "; ".join(sorted(vals))
+
+    first_fy = int(fy_all["Fiscal Year"].min())
+    by_name = index.groupby("Name", dropna=False).agg(
+        Sectors=("Sector", split_join),
+        Sub_sectors=("Sub-sector", split_join),
+        Job_titles=("Job titles", split_join),
+        First_year=("First year in data (FY)", "min"),
+        Last_year=("Last year in data (FY)", "max"),
+        Records=("Records", "sum"),
+        In_snapshot=("In Nov 2026 snapshot", "any"),
+    ).reset_index()
+
+    master_list = pd.DataFrame({"Name": by_name["Name"]})
+    master_list["Sector(s)"] = by_name["Sectors"]
+    master_list["Sub-sector(s)"] = by_name["Sub_sectors"]
+    master_list["Status"] = "No longer listed - last seen FY" + by_name[
+        "Last_year"
+    ].round().astype("Int64").astype(str)
+    master_list.loc[by_name["In_snapshot"], "Status"] = "Active (Nov 2026 snapshot)"
+    master_list["Started"] = by_name["First_year"].round().astype("Int64").astype(str)
+    master_list.loc[
+        by_name["First_year"] == first_fy, "Started"
+    ] = f"{first_fy} or earlier"
+    master_list["Ended"] = ""
+    ended = ~by_name["In_snapshot"]
+    master_list.loc[ended, "Ended"] = (
+        by_name.loc[ended, "Last_year"].round().astype("Int64").astype(str)
+    )
+    master_list["First year in data (FY)"] = by_name["First_year"]
+    master_list["Last year in data (FY)"] = by_name["Last_year"]
+    master_list["Records"] = by_name["Records"]
+    master_list["Job titles"] = by_name["Job_titles"]
+    master_list["Phone"] = "NA"
+    master_list["Email"] = "NA"
+    master_list = master_list[
+        [
+            "Name",
+            "Sector(s)",
+            "Sub-sector(s)",
+            "Status",
+            "Started",
+            "Ended",
+            "First year in data (FY)",
+            "Last year in data (FY)",
+            "Records",
+            "Job titles",
+            "Phone",
+            "Email",
+        ]
+    ].sort_values("Name", kind="mergesort").reset_index(drop=True)
+    print(f"master list rows (distinct names): {len(master_list):,}")
+
     # --- Sub-indexes ------------------------------------------------------
     def sub_index(keys: list[str]) -> pd.DataFrame:
         grouped = index.groupby(keys, dropna=False)
@@ -818,7 +879,7 @@ def build() -> dict[str, pd.DataFrame]:
             ("What this is", "One master workbook of every Vermont state public employee the state publishes: 18 fiscal years of individual records (FY2009-FY2026, 242,675 rows) plus the Nov 2026 monthly snapshot, headcount/FTE and vacant positions."),
             ("Where the data comes from", "data.vermont.gov, the State of Vermont open-data portal, published by the Vermont Department of Human Resources."),
             ("License", "Open Data Commons Open Database License (ODbL). Attribution: Vermont Department of Human Resources."),
-            ("Sheets", "Employee Index: one row per person-in-department with started/ended year, status, job titles and the contact/relative columns. Sub-index by Sector, Sub-index by Sub-sector, Sub-index by County: roll-ups. All Records: every source row. Current Salaries 2026-11: the live snapshot. Agencies by Year / Departments by Year / Agencies FY2026: cost summaries. Headcount & FTE, Vacant Positions: staffing. Sources, Coverage Gaps: what exists and what does not."),
+            ("Sheets", "Master List: one row per person (every distinct name, with the sector(s) and sub-sector(s) they worked in, started/ended, status, job titles). Employee Index: one row per person-in-department with started/ended year, status, job titles and the contact/relative columns. Sub-index by Sector, Sub-index by Sub-sector, Sub-index by County: roll-ups. All Records: every source row. Current Salaries 2026-11: the live snapshot. Agencies by Year / Departments by Year / Agencies FY2026: cost summaries. Headcount & FTE, Vacant Positions: staffing. Sources, Coverage Gaps: what exists and what does not."),
             ("Started / Ended", "The state publishes no hire or separation date. 'Started' is the first fiscal year the person appears in the record; anyone already employed when the record begins reads '2009 or earlier'. 'Ended' is filled only for people no longer in the Nov 2026 snapshot - it is their last fiscal year. Active staff have a blank Ended cell."),
             ("Sector and Sub-sector", "Sector = the state Agency (e.g. Agency of Human Services). Sub-sector = the Department inside it (e.g. Health). The monthly salary snapshot has no agency column, so its department is mapped to an agency using the agency/department pairs in the fiscal-year files."),
             ("County", "State payroll is statewide and the record carries no work location, so state staff are not assigned to a county. The County sub-index states what exists for each of the 14 counties; town-level data is not loaded (see Coverage Gaps)."),
@@ -836,6 +897,7 @@ def build() -> dict[str, pd.DataFrame]:
     return {
         "notes": notes,
         "index": index,
+        "master_list": master_list,
         "sub_sector": sub_sector,
         "sector_names": sector_names,
         "county_index": county_index,
@@ -896,6 +958,7 @@ def write_workbook(frames: dict[str, pd.DataFrame]) -> pathlib.Path:
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
         sheets = [
             ("Start Here", frames["notes"], False, "1F3864"),
+            ("Master List", frames["master_list"], False, "2E75B6"),
             ("Employee Index", frames["index"], False, "2E75B6"),
             ("Sub-index by Sector", frames["sector_names"], False, "2E75B6"),
             ("Sub-index by Sub-sector", frames["sub_sector"], False, "2E75B6"),
@@ -931,6 +994,9 @@ def main() -> int:
     csv_path = OUT / "Vermont_Public_Employees_All_Records.csv"
     frames["all_records"].to_csv(csv_path, index=False, encoding="utf-8-sig")
 
+    list_path = OUT / "Vermont_Public_Employee_Master_List.csv"
+    frames["master_list"].to_csv(list_path, index=False, encoding="utf-8-sig")
+
     xlsx_path = write_workbook(frames)
 
     fy = frames["fy_all"]
@@ -942,6 +1008,7 @@ def main() -> int:
         f"Fiscal years covered: {int(fy['Fiscal Year'].min())}-{int(fy['Fiscal Year'].max())}",
         f"Current monthly snapshot rows: {len(frames['current']):,}",
         f"Employee Index rows (Name x Sector x Sub-sector): {len(idx):,}",
+        f"Master List rows (one per distinct name): {len(frames['master_list']):,}",
         f"  active in the Nov 2026 snapshot: {active:,}",
         f"  no longer listed: {len(idx) - active:,}",
         f"Entries that started FY2009 or earlier (left-censored): {int((idx['Started'].astype(str).str.contains('earlier')).sum()):,}",
