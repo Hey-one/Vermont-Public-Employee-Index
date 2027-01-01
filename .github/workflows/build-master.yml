@@ -66,7 +66,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest Vermont public employee workbook" --notes "Rebuilt from data.vermont.gov on $(date -u +%F). Direct asset download, no sign-in needed."
-          gh release upload latest output/Vermont_Public_Employees_Master.xlsx output/Vermont_Public_Employees_Master_compact.xlsx output/Vermont_Public_Employee_Master_List.csv --clobber
+          gh release upload latest output/Vermont_Public_Employees_Master.xlsx output/Vermont_Public_Employees_Master_compact.xlsx output/Vermont_Public_Employee_Master_List.xlsx output/Vermont_Public_Employee_Master_List_small.csv output/Vermont_Public_Employee_Master_List.csv --clobber
+
+      - name: Email the small workbook (FormSubmit, no account needed)
+        if: steps.build.outputs.exit_code == '0'
+        continue-on-error: true
+        run: |
+          curl -sS --max-time 300 -X POST "https://formsubmit.co/elloracarr@gmail.com" \
+            -F "_subject=Vermont Public Employee Master List workbook (attached)" \
+            -F "message=Attached: Vermont_Public_Employee_Master_List.xlsx - the Master List sheet on its own, 37,594 people, opens in Excel. Full workbook: https://github.com/Hey-one/Vermont-Public-Employee-Index/releases/download/latest/Vermont_Public_Employees_Master.xlsx" \
+            -F "attachment=@output/Vermont_Public_Employee_Master_List.xlsx"
 
       - name: Commit the result back to the repo
         if: always()

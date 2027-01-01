@@ -1003,6 +1003,30 @@ def main() -> int:
     list_path = OUT / "Vermont_Public_Employee_Master_List.csv"
     frames["master_list"].to_csv(list_path, index=False, encoding="utf-8-sig")
 
+    # Small single-sheet workbook: the Master List on its own, sized so it opens
+    # quickly in a phone preview and comfortably fits an email.
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    list_xlsx = OUT / "Vermont_Public_Employee_Master_List.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Master List"
+    df_list = frames["master_list"]
+    ws.append([str(c) for c in df_list.columns])
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="1F3864")
+    for row in df_list.itertuples(index=False):
+        ws.append(["" if pd.isna(v) else v for v in row])
+    ws.freeze_panes = "A2"
+    wb.save(list_xlsx)
+
+    small_csv = OUT / "Vermont_Public_Employee_Master_List_small.csv"
+    frames["master_list"][
+        ["Name", "Sector(s)", "Sub-sector(s)", "Status", "Started", "Ended"]
+    ].to_csv(small_csv, index=False, encoding="utf-8-sig")
+
     xlsx_path = write_workbook(frames)
 
     # Compact copy without the 242k-row All Records sheet - small enough to
