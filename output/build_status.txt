@@ -39,6 +39,20 @@ writing sheet Headcount & FTE: 52 rows
 writing sheet Vacant Positions: 53 rows
 writing sheet Sources: 11 rows
 writing sheet Coverage Gaps: 15 rows
+writing sheet Start Here: 14 rows
+writing sheet Master List: 37,594 rows
+writing sheet Employee Index: 54,609 rows
+writing sheet Sub-index by Sector: 22 rows
+writing sheet Sub-index by Sub-sector: 127 rows
+writing sheet Sub-index by County: 15 rows
+writing sheet Current Salaries 2026-11: 10,440 rows
+writing sheet Agencies by Year: 211 rows
+writing sheet Departments by Year: 1,003 rows
+writing sheet Agencies FY2026: 58 rows
+writing sheet Headcount & FTE: 52 rows
+writing sheet Vacant Positions: 53 rows
+writing sheet Sources: 11 rows
+writing sheet Coverage Gaps: 15 rows
 Vermont public employee master - build summary
 Individual employee-year records (FY2009-FY2026): 232,278
 Fiscal years covered: 2009-2026
@@ -49,4 +63,5 @@ Master List rows (one per distinct name): 37,594
   no longer listed: 44,220
 Entries that started FY2009 or earlier (left-censored): 11,374
 Workbook: Vermont_Public_Employees_Master.xlsx (30.3 MB)
+Compact workbook: Vermont_Public_Employees_Master_compact.xlsx (9.3 MB)
 Records CSV: Vermont_Public_Employees_All_Records.csv (40.0 MB)
