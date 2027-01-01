@@ -919,7 +919,11 @@ def build() -> dict[str, pd.DataFrame]:
 # ---------------------------------------------------------------------------
 
 
-def write_workbook(frames: dict[str, pd.DataFrame]) -> pathlib.Path:
+def write_workbook(
+    frames: dict[str, pd.DataFrame],
+    exclude: tuple[str, ...] = (),
+    filename: str = "Vermont_Public_Employees_Master.xlsx",
+) -> pathlib.Path:
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
@@ -954,7 +958,7 @@ def write_workbook(frames: dict[str, pd.DataFrame]) -> pathlib.Path:
                         c.number_format = "#,##0.00"
         ws.row_dimensions[1].height = 30
 
-    xlsx_path = OUT / "Vermont_Public_Employees_Master.xlsx"
+    xlsx_path = OUT / filename
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
         sheets = [
             ("Start Here", frames["notes"], False, "1F3864"),
@@ -974,6 +978,8 @@ def write_workbook(frames: dict[str, pd.DataFrame]) -> pathlib.Path:
             ("Coverage Gaps", frames["gaps"], False, "C00000"),
         ]
         for name, df, numbers, color in sheets:
+            if name in exclude:
+                continue
             print(f"writing sheet {name}: {len(df):,} rows")
             df.to_excel(writer, sheet_name=name[:31], index=False)
             ws = writer.book[name[:31]]
@@ -999,6 +1005,14 @@ def main() -> int:
 
     xlsx_path = write_workbook(frames)
 
+    # Compact copy without the 242k-row All Records sheet - small enough to
+    # attach to an email (Gmail caps attachments around 25 MB).
+    compact_path = write_workbook(
+        frames,
+        exclude=("All Records",),
+        filename="Vermont_Public_Employees_Master_compact.xlsx",
+    )
+
     fy = frames["fy_all"]
     idx = frames["index"]
     active = int((idx["In Nov 2026 snapshot"]).sum())
@@ -1013,6 +1027,7 @@ def main() -> int:
         f"  no longer listed: {len(idx) - active:,}",
         f"Entries that started FY2009 or earlier (left-censored): {int((idx['Started'].astype(str).str.contains('earlier')).sum()):,}",
         f"Workbook: {xlsx_path.name} ({xlsx_path.stat().st_size / 1e6:.1f} MB)",
+        f"Compact workbook: {compact_path.name} ({compact_path.stat().st_size / 1e6:.1f} MB)",
         f"Records CSV: {csv_path.name} ({csv_path.stat().st_size / 1e6:.1f} MB)",
     ]
     text_out = "\n".join(summary)

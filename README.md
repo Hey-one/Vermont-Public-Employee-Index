@@ -10,6 +10,11 @@ Start Here · **Master List** (one row per person, every distinct name) · Emplo
 
 Companion flat files: `output/Vermont_Public_Employee_Master_List.csv` (the list on its own) and `output/Vermont_Public_Employees_All_Records.csv` (40.0 MB, every source row).
 
+Two workbook sizes are produced: the full one above, and `output/Vermont_Public_Employees_Master_compact.xlsx` — the same workbook without the 242k-row All Records sheet, small enough to attach to an email. Every build also publishes all three files as GitHub Release assets (tag `latest`) in the public repo, giving direct download URLs:
+
+`https://github.com/Hey-one/Vermont-Public-Employee-Index/releases/latest/download/Vermont_Public_Employees_Master.xlsx`
+`https://github.com/Hey-one/Vermont-Public-Employee-Index/releases/latest/download/Vermont_Public_Employees_Master_compact.xlsx`
+
 **The Master List** is the complete list: one row per distinct name across all 18 fiscal years and the latest snapshot, carrying the sector(s) and sub-sector(s) that person worked in, Started, Ended, Status, years and job titles.
 
 Build numbers: 232,278 fiscal-year records · 10,440 active in the snapshot · 10,389 of the 54,609 index rows active, 44,220 no longer listed · 11,374 entries started FY2009 or earlier (left-censored).
