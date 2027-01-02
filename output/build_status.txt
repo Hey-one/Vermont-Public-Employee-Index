@@ -1,7 +1,7 @@
 build exit code: 0
 
 ----- last 150 lines of the build log -----
-/home/runner/work/Vermont-Public-Employee-Index/Vermont-Public-Employee-Index/src/build_master.py:618: FutureWarning: The behavior of DataFrame concatenation with empty or all-NA entries is deprecated. In a future version, this will no longer exclude empty or all-NA columns when determining the result dtypes. To retain the old behavior, exclude the relevant entries before the concat operation.
+/home/runner/work/Vermont-Public-Employee-Index/Vermont-Public-Employee-Index/src/build_master.py:666: FutureWarning: The behavior of DataFrame concatenation with empty or all-NA entries is deprecated. In a future version, this will no longer exclude empty or all-NA columns when determining the result dtypes. To retain the old behavior, exclude the relevant entries before the concat operation.
   all_records = pd.concat([fy_all_out, cur_out[cur_out.columns]], ignore_index=True)
 normalising FY2009-2014 (dbyi-rak2)
 downloading dbyi-rak2 ...
@@ -62,6 +62,6 @@ Master List rows (one per distinct name): 37,594
   active in the Nov 2026 snapshot: 10,389
   no longer listed: 44,220
 Entries that started FY2009 or earlier (left-censored): 11,374
-Workbook: Vermont_Public_Employees_Master.xlsx (30.3 MB)
-Compact workbook: Vermont_Public_Employees_Master_compact.xlsx (9.3 MB)
+Workbook: Vermont_Public_Employees_Master.xlsx (30.8 MB)
+Compact workbook: Vermont_Public_Employees_Master_compact.xlsx (9.9 MB)
 Records CSV: Vermont_Public_Employees_All_Records.csv (40.0 MB)

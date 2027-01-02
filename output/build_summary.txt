@@ -7,6 +7,6 @@ Master List rows (one per distinct name): 37,594
   active in the Nov 2026 snapshot: 10,389
   no longer listed: 44,220
 Entries that started FY2009 or earlier (left-censored): 11,374
-Workbook: Vermont_Public_Employees_Master.xlsx (30.3 MB)
-Compact workbook: Vermont_Public_Employees_Master_compact.xlsx (9.3 MB)
+Workbook: Vermont_Public_Employees_Master.xlsx (30.8 MB)
+Compact workbook: Vermont_Public_Employees_Master_compact.xlsx (9.9 MB)
 Records CSV: Vermont_Public_Employees_All_Records.csv (40.0 MB)
