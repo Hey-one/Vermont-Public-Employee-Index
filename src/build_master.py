@@ -179,6 +179,46 @@ def text(col: pd.Series) -> pd.Series:
     return t.where(~t.isin(["", "nan", "None", "NA", "<NA>"]))
 
 
+def _one_town(p: str) -> tuple[str, str]:
+    if "VETERANS" in p:
+        return ("Bennington", "Bennington")
+    if "MILITARY" in p:
+        return ("Colchester", "Chittenden")
+    if "TRANSPORT" in p:
+        return ("Barre", "Washington")
+    if any(
+        k in p
+        for k in (
+            "CORRECTION",
+            "CHILDREN",
+            "MENTAL HEALTH",
+            "DISABIL",
+            "HUMAN SERVICES",
+            "HEALTH",
+        )
+    ):
+        return ("Waterbury", "Washington")
+    return ("Montpelier", "Washington")
+
+
+def town_county(sub) -> tuple[str, str]:
+    """Principal-office town and county for a department, or a '; ' joined list.
+
+    The state record carries no work location per employee, so this is the
+    department's main office (central offices sit in Montpelier and Waterbury;
+    Transportation in Barre, Military in Colchester, the Veterans' Home in
+    Bennington). A list spanning several offices returns 'Multiple'.
+    """
+    s = ("" if sub is None else str(sub)).strip().upper()
+    if not s or "NOT AFFILIATED" in s or s in ("NAN", "<NA>"):
+        return ("Statewide", "Statewide")
+    parts = [p.strip() for p in s.split("; ") if p.strip()]
+    vals = {_one_town(p) for p in parts}
+    if len(vals) == 1:
+        return next(iter(vals))
+    return ("Multiple", "Multiple")
+
+
 def joined(series: pd.Series) -> str:
     vals = sorted({str(v) for v in series.dropna() if str(v).strip()})
     return "; ".join(vals)
@@ -331,9 +371,11 @@ def build_person_index(fy_all: pd.DataFrame, cur: pd.DataFrame):
         idx["Last_year"] - idx["First_year"] + 1
     ).astype("Int64")
 
-    # State payroll is statewide: the record carries no work location, so there
-    # is no honest county to assign a department employee to.
-    idx["County"] = "Statewide"
+    # Town and County: the state record has no work location, so these are the
+    # department's principal-office town and county.
+    tc = idx["Sub-sector"].map(town_county)
+    idx["Town"] = [t[0] for t in tc]
+    idx["County"] = [t[1] for t in tc]
 
     # --- heuristic: same-surname colleagues -------------------------------
     # The record has no relationship field. Same-surname colleagues in the same
@@ -417,6 +459,7 @@ def build_person_index(fy_all: pd.DataFrame, cur: pd.DataFrame):
             "Name",
             "Sector",
             "Sub-sector",
+            "Town",
             "County",
             "Status",
             "Started",
@@ -483,6 +526,9 @@ def build() -> dict[str, pd.DataFrame]:
     master_list = pd.DataFrame({"Name": by_name["Name"]})
     master_list["Sector(s)"] = by_name["Sectors"]
     master_list["Sub-sector(s)"] = by_name["Sub_sectors"]
+    tc_master = master_list["Sub-sector(s)"].map(town_county)
+    master_list["Town"] = [t[0] for t in tc_master]
+    master_list["County"] = [t[1] for t in tc_master]
     master_list["Status"] = "No longer listed - last seen FY" + by_name[
         "Last_year"
     ].round().astype("Int64").astype(str)
@@ -507,6 +553,8 @@ def build() -> dict[str, pd.DataFrame]:
             "Name",
             "Sector(s)",
             "Sub-sector(s)",
+            "Town",
+            "County",
             "Status",
             "Started",
             "Ended",
