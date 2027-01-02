@@ -1027,6 +1027,11 @@ def main() -> int:
         ["Name", "Sector(s)", "Sub-sector(s)", "Status", "Started", "Ended"]
     ].to_csv(small_csv, index=False, encoding="utf-8-sig")
 
+    # Plain grid, zero formatting: no styles, filters, frozen panes or widths, so
+    # every cell can be selected and copied into another workbook.
+    plain_xlsx = OUT / "Vermont_Public_Employee_Master_List_plain.xlsx"
+    df_list.to_excel(plain_xlsx, index=False, sheet_name="Master List")
+
     xlsx_path = write_workbook(frames)
 
     # Compact copy without the 242k-row All Records sheet - small enough to
